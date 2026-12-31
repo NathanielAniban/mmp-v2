@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { RefreshCw } from 'lucide-react';
 
 interface PingResult {
   ok: boolean;
@@ -38,15 +39,17 @@ export default function ServerPingBadge({
 }: ServerPingBadgeProps) {
   const [status, setStatus] = useState<'checking' | 'online' | 'offline'>('checking');
   const [latencyMs, setLatencyMs] = useState<number | undefined>(undefined);
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
-  useEffect(() => {
-    let active = true;
+  const runCheck = useCallback(
+    async (manual = false) => {
+      if (manual) {
+        setIsRefreshing(true);
+        setStatus('checking');
+      }
 
-    const runCheck = async () => {
       try {
         const result = await checkConnection();
-        if (!active) return;
-
         if (typeof result === 'boolean') {
           setStatus(result ? 'online' : 'offline');
           setLatencyMs(undefined);
@@ -55,21 +58,33 @@ export default function ServerPingBadge({
           setLatencyMs(result.latencyMs);
         }
       } catch {
-        if (active) {
-          setStatus('offline');
-          setLatencyMs(undefined);
+        setStatus('offline');
+        setLatencyMs(undefined);
+      } finally {
+        if (manual) {
+          setIsRefreshing(false);
         }
       }
+    },
+    [checkConnection]
+  );
+
+  useEffect(() => {
+    let active = true;
+
+    const tick = async () => {
+      if (!active) return;
+      await runCheck(false);
     };
 
-    runCheck();
-    const timer = window.setInterval(runCheck, intervalMs);
+    tick();
+    const timer = window.setInterval(tick, intervalMs);
 
     return () => {
       active = false;
       window.clearInterval(timer);
     };
-  }, [checkConnection, intervalMs]);
+  }, [runCheck, intervalMs]);
 
   const dotClass =
     status === 'online'
@@ -94,6 +109,16 @@ export default function ServerPingBadge({
     >
       <span className={`h-2 w-2 rounded-full ${dotClass}`} />
       <span>{label}</span>
+      <button
+        type="button"
+        onClick={() => runCheck(true)}
+        disabled={isRefreshing}
+        aria-label="Refresh connection status"
+        title="Refresh status"
+        className="ml-0.5 rounded-full p-0.5 text-gray-500 transition-colors hover:bg-gray-200 hover:text-gray-800 disabled:opacity-50 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100"
+      >
+        <RefreshCw className={`h-3 w-3 ${isRefreshing ? 'animate-spin' : ''}`} />
+      </button>
     </div>
   );
 }
